@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
 import random
 import statistics
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from inference_portfolio.disaggregation import Request, simulate_disaggregated
@@ -37,7 +39,14 @@ def run_cpu_benchmarks() -> dict[str, object]:
     gates = [[rng.random() for _ in range(16)] for _ in range(512)]
     requests = [Request(str(i), i * 0.001, 512 + i % 128, 64 + i % 32) for i in range(512)]
     return {
-        "runtime": {"python": sys.version.split()[0], "platform": platform.platform(), "device": "CPU"},
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "runtime": {
+            "python": sys.version.split()[0],
+            "platform": platform.platform(),
+            "processor": platform.processor(),
+            "cpu_count": os.cpu_count(),
+            "device": "CPU",
+        },
         "gpu_kernel": {"status": "not_run", "reason": "No CUDA GPU, PyTorch, or Triton in this environment"},
         "workloads": {
             "rmsnorm_reference_128x128": _measure(lambda: rmsnorm(matrix, weights)),

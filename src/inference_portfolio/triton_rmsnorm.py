@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 try:
     import torch
     import triton
@@ -35,6 +37,8 @@ def rmsnorm_cuda(x, weight, eps: float = 1e-6, num_warps: int = 4):
         raise RuntimeError("A CUDA device is required to run this kernel")
     if x.ndim != 2 or weight.ndim != 1 or x.shape[1] != weight.shape[0]:
         raise ValueError("expected x=[rows, width] and weight=[width]")
+    if eps <= 0:
+        raise ValueError("eps must be positive")
     if (
         not x.is_cuda
         or not weight.is_cuda
@@ -53,22 +57,30 @@ def rmsnorm_cuda(x, weight, eps: float = 1e-6, num_warps: int = 4):
     return output
 
 
-def main() -> None:
+def torch_reference(x, weight, eps: float = 1e-6):
+    """Compute the reference in float32 and cast back to the input dtype."""
+    values = x.float()
+    return (values * torch.rsqrt(values.square().mean(dim=-1, keepdim=True) + eps) * weight.float()).to(x.dtype)
+
+
+def benchmark_rmsnorm(rows: int = 2048, width: int = 4096, warmup_ms: int = 25, rep_ms: int = 100) -> dict[str, object]:
     if torch is None or triton is None or not torch.cuda.is_available():
-        raise SystemExit("GPU benchmark unavailable: install CUDA, PyTorch, Triton, and a CUDA GPU")
+        raise RuntimeError("GPU benchmark unavailable: install CUDA, PyTorch, Triton, and a CUDA GPU")
+    if rows < 1 or width < 1 or warmup_ms < 0 or rep_ms < 1:
+        raise ValueError("shape and benchmark durations must be positive")
     torch.manual_seed(7)
-    x = torch.randn((2048, 4096), device="cuda", dtype=torch.float16)
-    weight = torch.ones((4096,), device="cuda", dtype=torch.float16)
-    reference_fn = lambda: x * torch.rsqrt(
-        x.float().square().mean(dim=-1, keepdim=True) + 1e-6
-    ).to(x.dtype) * weight
+    x = torch.randn((rows, width), device="cuda", dtype=torch.float16)
+    weight = torch.ones((width,), device="cuda", dtype=torch.float16)
+    reference_fn = lambda: torch_reference(x, weight)
     reference = reference_fn()
     actual = rmsnorm_cuda(x, weight, num_warps=4)
     torch.testing.assert_close(actual, reference, rtol=2e-2, atol=2e-2)
-    torch_ms = triton_testing.do_bench(reference_fn)
+    torch_ms = triton_testing.do_bench(reference_fn, warmup=warmup_ms, rep=rep_ms)
     candidates = {
         warps: triton_testing.do_bench(
-            lambda: rmsnorm_cuda(x, weight, num_warps=warps)
+            lambda: rmsnorm_cuda(x, weight, num_warps=warps),
+            warmup=warmup_ms,
+            rep=rep_ms,
         )
         for warps in (4, 8)
     }
@@ -76,12 +88,26 @@ def main() -> None:
     best_ms = candidates[best_warps]
     bytes_moved = 2 * x.numel() * x.element_size() + weight.numel() * weight.element_size()
     bandwidth_gbps = bytes_moved / (best_ms / 1000) / 1e9
-    print(
-        f"shape={tuple(x.shape)} dtype={x.dtype} correctness=passed "
-        f"torch_ms={torch_ms:.4f} triton_ms={best_ms:.4f} "
-        f"best_num_warps={best_warps} speedup={torch_ms / best_ms:.2f}x "
-        f"effective_bandwidth={bandwidth_gbps:.2f}GB/s"
-    )
+    error = (actual.float() - reference.float()).abs()
+    return {
+        "shape": [rows, width],
+        "dtype": str(x.dtype),
+        "correctness": "passed",
+        "torch_reference_ms": torch_ms,
+        "triton_ms_by_num_warps": {str(warps): timing for warps, timing in candidates.items()},
+        "best_num_warps": best_warps,
+        "best_triton_ms": best_ms,
+        "speedup_vs_torch": torch_ms / best_ms,
+        "effective_bandwidth_gbps": bandwidth_gbps,
+        "max_abs_error": error.max().item(),
+        "bytes_moved": bytes_moved,
+        "benchmark_warmup_ms": warmup_ms,
+        "benchmark_rep_ms": rep_ms,
+    }
+
+
+def main() -> None:
+    print(json.dumps(benchmark_rmsnorm(), indent=2))
 
 
 if __name__ == "__main__":
