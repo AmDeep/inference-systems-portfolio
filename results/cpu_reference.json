@@ -1,0 +1,33 @@
+{
+  "runtime": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.70-x86_64-with-glibc2.44",
+    "device": "CPU"
+  },
+  "gpu_kernel": {
+    "status": "not_run",
+    "reason": "No CUDA GPU, PyTorch, or Triton in this environment"
+  },
+  "workloads": {
+    "rmsnorm_reference_128x128": {
+      "rounds": 25,
+      "median_ms": 2.010254999731842,
+      "p95_ms": 2.2213490001377068
+    },
+    "int4_quantize_128x128": {
+      "rounds": 25,
+      "median_ms": 3.5270339999442513,
+      "p95_ms": 4.2157039997618995
+    },
+    "moe_route_512x16_top2": {
+      "rounds": 25,
+      "median_ms": 1.0814190000019153,
+      "p95_ms": 1.132711000082054
+    },
+    "disaggregation_schedule_512_requests": {
+      "rounds": 25,
+      "median_ms": 0.7853919996705372,
+      "p95_ms": 0.8106430000225373
+    }
+  }
+}
