@@ -30,11 +30,11 @@ PYTHONPATH=src python scripts/run_benchmarks.py
 
 The benchmark command writes a machine-readable result to `results/cpu_reference.json`. Timings depend on the host and are not GPU measurements.
 
-Latest recorded CPU run: Python 3.13.18 on x86_64 Linux, 25 samples per workload. The RMSNorm reference (128×128) measured 2.01 ms median, INT4 quantization (128×128) 3.53 ms, top-2 routing (512 tokens × 16 experts) 1.08 ms, and the disaggregation scheduler (512 requests) 0.79 ms. See the JSON file for p95 values and the exact platform string. These are implementation microbenchmarks, not model-serving throughput claims.
+Latest recorded CPU run: Python 3.13.18 on x86_64 Linux, 25 samples per workload. The RMSNorm reference (128×128) measured 2.00 ms median, INT4 quantization (128×128) 3.50 ms, top-2 routing (512 tokens × 16 experts) 1.10 ms, and the disaggregation scheduler (512 requests) 0.77 ms. See the JSON file for p95 values and the exact platform string. These are implementation microbenchmarks, not model-serving throughput claims.
 
 ## GPU kernel
 
-`triton_rmsnorm.py` contains a fused row-wise RMSNorm kernel and a benchmark entry point. Install a compatible PyTorch, CUDA, and Triton stack, then run:
+`triton_rmsnorm.py` contains a fused row-wise RMSNorm kernel and a benchmark entry point. It checks correctness against PyTorch, compares native and fused execution, and selects the faster of two launch configurations (`num_warps=4` or `8`). It reports estimated effective bandwidth from bytes read and written. Install a compatible PyTorch, CUDA, and Triton stack, then run:
 
 ```bash
 PYTHONPATH=src python -m inference_portfolio.triton_rmsnorm
